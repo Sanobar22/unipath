@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import { DEGREE_LEVELS } from '../models/User.js';
 import { APPLICATION_STATUSES, APPLICATION_TIERS } from '../models/Application.js';
 
@@ -30,8 +30,8 @@ const optionalHttpUrl = z
 
 const optionalDate = z
   .union([z.literal(''), z.null(), z.coerce.date()])
-  .optional()
-  .transform((val) => (val === '' || val === null ? undefined : val));
+  .transform((val) => (val === '' || val === null ? undefined : val))
+  .optional();
 
 const baseApplicationFields = {
   universityName: z.string().trim().min(2, 'University name is required').max(160),
@@ -45,8 +45,10 @@ const baseApplicationFields = {
   statusNote: z.string().trim().max(300).optional(),
   earlyDeadline: optionalDate,
   applicationDeadline: z.coerce.date({
-    required_error: 'Application deadline is required',
-    invalid_type_error: 'Invalid application deadline date',
+    error: (issue) =>
+      issue.input === undefined
+        ? 'Application deadline is required'
+        : 'Invalid application deadline date',
   }),
   decisionDate: optionalDate,
   applicationFee: z.coerce.number().finite().min(0, 'Application fee cannot be negative').optional(),
@@ -67,7 +69,7 @@ const baseApplicationFields = {
 function validateDeadlineOrder(data, ctx) {
   if (data.earlyDeadline && data.applicationDeadline && data.earlyDeadline > data.applicationDeadline) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['earlyDeadline'],
       message: 'Early deadline cannot be after the main application deadline',
     });
@@ -85,7 +87,7 @@ export const updateApplicationSchema = z
     programName: baseApplicationFields.programName.optional(),
     country: baseApplicationFields.country.optional(),
     applicationDeadline: z.coerce
-      .date({ invalid_type_error: 'Invalid application deadline date' })
+      .date({ error: 'Invalid application deadline date' })
       .optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
@@ -116,7 +118,10 @@ export const listApplicationsQuerySchema = z.object({
 
 export const compareApplicationsQuerySchema = z.object({
   ids: z
-    .string({ required_error: 'ids query parameter is required' })
+    .string({
+      error: (issue) =>
+        issue.input === undefined ? 'ids query parameter is required' : undefined,
+    })
     .trim()
     .transform((raw) =>
       raw

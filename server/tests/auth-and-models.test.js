@@ -117,6 +117,12 @@ describe('Stage 2: Mongoose Models & JWT Authentication', () => {
     assert.equal(res.body.success, false);
     assert.ok(Array.isArray(res.body.errors));
     assert.ok(res.body.errors.length >= 2);
+    assert.ok(
+      res.body.errors.every(
+        (error) => typeof error.field === 'string' && typeof error.message === 'string'
+      )
+    );
+    assert.ok(res.body.errors.some((error) => error.field === 'email'));
   });
 
   it('logs in with valid credentials and rejects invalid credentials', async () => {
@@ -339,7 +345,7 @@ describe('Stage 2: Mongoose Models & JWT Authentication', () => {
     const updatedViaQuery = await Application.findOneAndUpdate(
       { _id: appDoc._id, userId: userA._id },
       { $set: { status: 'Submitted' } },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     assert.equal(updatedViaQuery.statusHistory.length, 3);
     assert.equal(updatedViaQuery.statusHistory[2].status, 'Submitted');

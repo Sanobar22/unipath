@@ -1,6 +1,6 @@
 
 import mongoose from 'mongoose';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import {
   SCHOLARSHIP_TYPES,
   SCHOLARSHIP_STATUSES,
@@ -30,13 +30,13 @@ const optionalHttpUrl = z
         }
       }, 'URL must start with http:// or https://'),
   ])
-  .optional()
-  .transform((val) => (val === null ? '' : val));
+  .transform((val) => (val === null ? '' : val))
+  .optional();
 
 const optionalDate = z
   .union([z.literal(''), z.null(), z.coerce.date()])
-  .optional()
-  .transform((val) => (val === '' || val === null ? null : val));
+  .transform((val) => (val === '' || val === null ? null : val))
+  .optional();
 
 const optionalAmount = z
   .union([
@@ -44,8 +44,8 @@ const optionalAmount = z
     z.null(),
     z.coerce.number().min(0, 'Funding amount cannot be negative'),
   ])
-  .optional()
-  .transform((val) => (val === '' || val === null ? undefined : val));
+  .transform((val) => (val === '' || val === null ? undefined : val))
+  .optional();
 
 const stringArray = z
   .array(z.string().trim().min(1).max(200))

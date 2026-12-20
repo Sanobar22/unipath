@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Award,
   CalendarDays,
   CheckCircle2,
   Clock3,
@@ -89,8 +90,8 @@ function LoadingState() {
     <div className="space-y-6">
       <div className="h-24 animate-pulse rounded-2xl bg-ivory-soft" />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[1, 2, 3, 4].map((item) => (
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {[1, 2, 3, 4, 5].map((item) => (
           <div
             key={item}
             className="h-36 animate-pulse rounded-2xl bg-ivory-soft"
@@ -131,6 +132,8 @@ export default function DashboardPage() {
 
   const overview = summary?.overview || {};
   const deadlines = summary?.deadlines || {};
+  const scholarshipStats = summary?.scholarships || {};
+  const scholarshipDeadlines = summary?.scholarshipDeadlines || {};
   const documentProgress = summary?.documents?.required || {};
   const sopProgress = summary?.sops || {};
   const recommendationProgress = summary?.recommendations || {};
@@ -164,6 +167,38 @@ export default function DashboardPage() {
     ? summary.recentActivity.slice(0, 5)
     : [];
 
+  const scholarshipStatusDistribution = Array.isArray(
+    scholarshipStats.statusDistribution
+  )
+    ? scholarshipStats.statusDistribution
+    : [];
+
+  const upcomingScholarshipDeadlines = [
+    ...(Array.isArray(scholarshipDeadlines.overdue)
+      ? scholarshipDeadlines.overdue
+      : []),
+    ...(Array.isArray(scholarshipDeadlines.next7Days)
+      ? scholarshipDeadlines.next7Days
+      : []),
+    ...(Array.isArray(scholarshipDeadlines.next15Days)
+      ? scholarshipDeadlines.next15Days
+      : []),
+    ...(Array.isArray(scholarshipDeadlines.next30Days)
+      ? scholarshipDeadlines.next30Days
+      : []),
+  ]
+    .sort(
+      (a, b) =>
+        new Date(a.deadline).getTime() - new Date(b.deadline).getTime()
+    )
+    .slice(0, 5);
+
+  const scholarshipActivity = Array.isArray(summary?.recentActivity)
+    ? summary.recentActivity
+        .filter((activity) => activity.type === 'scholarship')
+        .slice(0, 5)
+    : [];
+
   const nextActions = Array.isArray(summary?.nextActions)
     ? summary.nextActions.slice(0, 4)
     : [];
@@ -183,8 +218,8 @@ export default function DashboardPage() {
             </h1>
 
             <p className="mt-2 max-w-xl text-sm leading-6 text-navy-muted">
-              Keep track of your university applications, important deadlines
-              and application readiness in one place.
+              Keep track of scholarships, university applications, important
+              deadlines and application readiness in one place.
             </p>
           </div>
 
@@ -235,7 +270,7 @@ export default function DashboardPage() {
         ) : summary ? (
           <>
             {/* Empty workspace */}
-            {summary.isEmpty && (
+            {summary.isEmpty && !(Number(scholarshipStats.total) > 0) && (
               <section className="rounded-2xl border border-sage/20 bg-sage-soft p-6 sm:p-8">
                 <div className="flex items-start gap-4">
                   <div className="rounded-xl bg-white p-3 text-sage-dark">
@@ -417,6 +452,199 @@ export default function DashboardPage() {
               </div>
             </section>
 
+            {/* Scholarship overview */}
+            <section className="space-y-4">
+              <div>
+                <h2 className="font-serif text-2xl font-semibold">
+                  Scholarship overview
+                </h2>
+                <p className="mt-1 text-sm text-navy-muted">
+                  Track funding opportunities alongside your university applications.
+                </p>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                <StatCard
+                  label="Total scholarships"
+                  value={scholarshipStats.total}
+                  description="Opportunities in your tracker"
+                  icon={Award}
+                />
+                <StatCard
+                  label="Active scholarships"
+                  value={scholarshipStats.active}
+                  description="Currently active opportunities"
+                  icon={CheckCircle2}
+                />
+                <StatCard
+                  label="Applying"
+                  value={scholarshipStats.applying}
+                  description="Planning or applying"
+                  icon={Clock3}
+                />
+                <StatCard
+                  label="Submitted"
+                  value={scholarshipStats.submitted}
+                  description="Scholarship applications submitted"
+                  icon={Send}
+                />
+                <StatCard
+                  label="Awarded"
+                  value={scholarshipStats.awarded}
+                  description="Scholarships awarded"
+                  icon={Award}
+                />
+              </div>
+
+              <div className="grid gap-5 xl:grid-cols-2">
+                <div className="rounded-2xl border border-ivory-border bg-white p-5 shadow-editorial sm:p-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-serif text-xl font-semibold">
+                        Scholarship status breakdown
+                      </h3>
+                      <p className="mt-1 text-xs text-navy-muted">
+                        Current status of tracked opportunities
+                      </p>
+                    </div>
+                    <Award className="shrink-0 text-sage-dark" size={22} />
+                  </div>
+
+                  {scholarshipStatusDistribution.length ? (
+                    <div className="mt-5 space-y-3">
+                      {scholarshipStatusDistribution.map((item) => {
+                        const total = Number(scholarshipStats.total) || 0;
+                        const count = Number(item.count) || 0;
+                        const percentage = total
+                          ? Math.min(100, (count / total) * 100)
+                          : 0;
+
+                        return (
+                          <div key={item.status}>
+                            <div className="mb-1.5 flex justify-between gap-3 text-sm">
+                              <span className="text-navy-muted">
+                                {item.status}
+                              </span>
+                              <span className="font-semibold">{count}</span>
+                            </div>
+                            <div className="h-2 overflow-hidden rounded-full bg-ivory-soft">
+                              <div
+                                className="h-full rounded-full bg-sage transition-all"
+                                style={{ width: `${percentage}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="mt-5 rounded-xl bg-ivory p-4 text-sm text-navy-muted">
+                      Scholarship status details will appear here when available.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-4">
+                  <ProgressCard
+                    title="Submitted or awarded"
+                    value={scholarshipStats.completionRate}
+                    description={`${(Number(scholarshipStats.submitted) || 0) + (Number(scholarshipStats.awarded) || 0)} of ${Number(scholarshipStats.total) || 0} scholarships completed or awarded`}
+                  />
+
+                  <div className="rounded-2xl border border-ivory-border bg-white p-5 shadow-editorial sm:p-6">
+                    <div className="flex items-center gap-3">
+                      <CheckCircle2 className="text-sage-dark" size={21} />
+                      <div>
+                        <h3 className="font-serif text-xl font-semibold">
+                          Eligibility criteria
+                        </h3>
+                        <p className="mt-1 text-xs text-navy-muted">
+                          Stored criteria across your scholarships
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-5 grid grid-cols-2 gap-3">
+                      <div className="rounded-xl bg-ivory p-4">
+                        <p className="text-2xl font-semibold">
+                          {scholarshipStats.eligibility?.eligibilityAvailable ?? 0}
+                        </p>
+                        <p className="mt-1 text-xs text-navy-muted">
+                          Scholarships with criteria
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-ivory p-4">
+                        <p className="text-2xl font-semibold">
+                          {scholarshipStats.eligibility?.eligibilityItems ?? 0}
+                        </p>
+                        <p className="mt-1 text-xs text-navy-muted">
+                          Criteria recorded
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-xs leading-5 text-navy-muted">
+                      Saved criteria only; this is not a personalized eligibility assessment.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Scholarship deadlines */}
+            <section>
+              <div className="rounded-2xl border border-ivory-border bg-white p-5 shadow-editorial sm:p-6">
+                <div className="flex items-center gap-3">
+                  <CalendarDays className="text-gold-dark" size={21} />
+                  <div>
+                    <h2 className="font-serif text-xl font-semibold">
+                      Scholarship deadlines
+                    </h2>
+                    <p className="text-xs text-navy-muted">
+                      Overdue and upcoming deadlines within 30 days
+                    </p>
+                  </div>
+                </div>
+
+                {upcomingScholarshipDeadlines.length ? (
+                  <div className="mt-5 divide-y divide-ivory-border">
+                    {upcomingScholarshipDeadlines.map((item) => (
+                      <div
+                        key={item.scholarshipId}
+                        className="flex items-center justify-between gap-3 py-4"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold">
+                            {item.name}
+                          </p>
+                          <p className="mt-1 truncate text-xs text-navy-muted">
+                            {item.provider} · {item.country}
+                          </p>
+                          <p className="mt-1 text-xs text-navy-muted">
+                            {formatDate(item.deadline)} · {item.status}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold ${
+                            item.daysRemaining < 0
+                              ? 'bg-red-50 text-red-700'
+                              : item.daysRemaining <= 7
+                                ? 'bg-gold-soft text-gold-dark'
+                                : 'bg-sage-soft text-sage-dark'
+                          }`}
+                        >
+                          {getDeadlineLabel(item.daysRemaining)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-6 rounded-xl bg-ivory p-4 text-sm text-navy-muted">
+                    No overdue or upcoming scholarship deadlines in the next 30 days.
+                  </p>
+                )}
+              </div>
+            </section>
+
             {/* Deadlines and next actions */}
             <section className="grid gap-5 xl:grid-cols-2">
               <div className="rounded-2xl border border-ivory-border bg-white p-5 shadow-editorial sm:p-6">
@@ -547,49 +775,88 @@ export default function DashboardPage() {
             )}
 
             {/* Recent activity */}
-            <section className="rounded-2xl border border-ivory-border bg-white p-5 shadow-editorial sm:p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="font-serif text-xl font-semibold">
-                    Recent activity
-                  </h2>
-
-                  <p className="mt-1 text-xs text-navy-muted">
-                    Latest updates from your application workspace
-                  </p>
+            <section className="grid gap-5 xl:grid-cols-2">
+              <div className="rounded-2xl border border-ivory-border bg-white p-5 shadow-editorial sm:p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="font-serif text-xl font-semibold">
+                      Recent activity
+                    </h2>
+                    <p className="mt-1 text-xs text-navy-muted">
+                      Latest updates from your application workspace
+                    </p>
+                  </div>
+                  <FileText className="text-sage-dark" size={21} />
                 </div>
 
-                <FileText className="text-sage-dark" size={21} />
+                {recentActivity.length ? (
+                  <div className="mt-5 divide-y divide-ivory-border">
+                    {recentActivity.map((activity, index) => (
+                      <div
+                        key={`${activity.resourceId || 'activity'}-${index}`}
+                        className="flex items-start justify-between gap-4 py-4"
+                      >
+                        <div>
+                          <p className="text-sm font-semibold">
+                            {activity.title}
+                          </p>
+                          <p className="mt-1 text-xs text-navy-muted">
+                            {activity.subtitle}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-xs text-navy-muted">
+                          {formatDate(activity.timestamp)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-5 rounded-xl bg-ivory p-4 text-sm text-navy-muted">
+                    Your activity will appear here as you use UniPath.
+                  </p>
+                )}
               </div>
 
-              {recentActivity.length ? (
-                <div className="mt-5 divide-y divide-ivory-border">
-                  {recentActivity.map((activity, index) => (
-                    <div
-                      key={`${activity.resourceId || 'activity'}-${index}`}
-                      className="flex items-start justify-between gap-4 py-4"
-                    >
-                      <div>
-                        <p className="text-sm font-semibold">
-                          {activity.title}
-                        </p>
-
-                        <p className="mt-1 text-xs text-navy-muted">
-                          {activity.subtitle}
-                        </p>
-                      </div>
-
-                      <span className="shrink-0 text-xs text-navy-muted">
-                        {formatDate(activity.timestamp)}
-                      </span>
-                    </div>
-                  ))}
+              <div className="rounded-2xl border border-ivory-border bg-white p-5 shadow-editorial sm:p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="font-serif text-xl font-semibold">
+                      Scholarship activity
+                    </h2>
+                    <p className="mt-1 text-xs text-navy-muted">
+                      Recent updates to your scholarship tracker
+                    </p>
+                  </div>
+                  <Award className="text-sage-dark" size={21} />
                 </div>
-              ) : (
-                <p className="mt-5 rounded-xl bg-ivory p-4 text-sm text-navy-muted">
-                  Your activity will appear here as you use UniPath.
-                </p>
-              )}
+
+                {scholarshipActivity.length ? (
+                  <div className="mt-5 divide-y divide-ivory-border">
+                    {scholarshipActivity.map((activity, index) => (
+                      <div
+                        key={`${activity.resourceId || 'scholarship'}-${index}`}
+                        className="flex items-start justify-between gap-4 py-4"
+                      >
+                        <div>
+                          <p className="text-sm font-semibold">
+                            {activity.title}
+                          </p>
+                          <p className="mt-1 text-xs text-navy-muted">
+                            {activity.subtitle}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-xs text-navy-muted">
+                          {formatDate(activity.timestamp)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-5 rounded-xl bg-ivory p-4 text-sm text-navy-muted">
+                    Scholarship updates will appear here as you track opportunities.
+                  </p>
+                )}
+              </div>
             </section>
           </>
         ) : null}

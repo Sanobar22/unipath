@@ -12,6 +12,7 @@ const { default: DocumentItem } = await import('../src/models/DocumentItem.js');
 const { default: SopDraft } = await import('../src/models/SopDraft.js');
 const { default: Recommender } = await import('../src/models/Recommender.js');
 const { default: RecommendationRequest } = await import('../src/models/RecommendationRequest.js');
+const { default: Scholarship, SCHOLARSHIP_STATUSES } = await import('../src/models/Scholarship.js');
 
 let mongod;
 let server;
@@ -61,6 +62,7 @@ describe('Stage 3D: Dashboard Analytics API', () => {
       SopDraft.syncIndexes(),
       Recommender.syncIndexes(),
       RecommendationRequest.syncIndexes(),
+      Scholarship.syncIndexes(),
     ]);
 
     await new Promise((resolve) => {
@@ -104,12 +106,135 @@ describe('Stage 3D: Dashboard Analytics API', () => {
     assert.equal(d.statusDistribution.length, 8);
     assert.ok(d.statusDistribution.every((item) => item.count === 0));
     assert.equal(d.archived.totalArchived, 0);
+    assert.equal(d.scholarships.total, 0);
+    assert.equal(d.scholarships.active, 0);
+    assert.ok(d.scholarships.statusDistribution.every((item) => item.count === 0));
+    assert.equal(d.scholarshipDeadlines.overdue.length, 0);
+    assert.equal(d.scholarshipDeadlines.next7Days.length, 0);
+    assert.equal(d.scholarshipDeadlines.next15Days.length, 0);
+    assert.equal(d.scholarshipDeadlines.next30Days.length, 0);
+    assert.equal(d.demo.demoScholarshipCount, 0);
     assert.equal(d.readiness.averageScore, 0);
     assert.deepEqual(d.readiness.applications, []);
     assert.deepEqual(d.recentActivity, []);
     assert.deepEqual(d.priorityAlerts, []);
     assert.equal(d.nextActions.length, 1);
     assert.equal(d.nextActions[0].actionType, 'create_application');
+  });
+
+  it('summarizes scholarship statuses, eligibility, deadlines, demo data, and user isolation', async () => {
+    const userA = await registerUser('Scholarship Owner', 'scholarships.dash@example.com');
+    const userB = await registerUser('Other Scholarship User', 'other.scholarships.dash@example.com');
+
+    const createScholarship = (userId, name, fields = {}) =>
+      Scholarship.create({
+        userId,
+        name,
+        provider: 'UniPath Test Foundation',
+        country: 'Germany',
+        ...fields,
+      });
+
+    const ownedScholarships = [
+      await createScholarship(userA.user.id, 'Overdue Saved', {
+        status: 'Saved',
+        deadline: utcDaysFromToday(-2),
+        eligibility: ['Minimum GPA 3.5', 'Citizenship requirement'],
+      }),
+      await createScholarship(userA.user.id, 'Planning Soon', {
+        status: 'Planning',
+        deadline: utcDaysFromToday(5),
+        eligibility: ['Graduate degree required'],
+      }),
+      await createScholarship(userA.user.id, 'Applying Later', {
+        status: 'Applying',
+        deadline: utcDaysFromToday(10),
+      }),
+      await createScholarship(userA.user.id, 'Saved Later', {
+        status: 'Saved',
+        deadline: utcDaysFromToday(20),
+      }),
+      await createScholarship(userA.user.id, 'Submitted', {
+        status: 'Submitted',
+        deadline: utcDaysFromToday(3),
+      }),
+      await createScholarship(userA.user.id, 'Awarded', {
+        status: 'Awarded',
+      }),
+      await createScholarship(userA.user.id, 'Rejected', {
+        status: 'Rejected',
+        deadline: utcDaysFromToday(2),
+      }),
+      await createScholarship(userA.user.id, 'Not Eligible', {
+        status: 'Not Eligible',
+        deadline: utcDaysFromToday(1),
+      }),
+      await createScholarship(userA.user.id, 'Inactive Saved', {
+        status: 'Saved',
+        isActive: false,
+        deadline: utcDaysFromToday(3),
+      }),
+      await createScholarship(userA.user.id, 'Demo Saved', {
+        status: 'Saved',
+        isDemo: true,
+      }),
+    ];
+
+    await createScholarship(userB.user.id, 'Another User Scholarship', {
+      status: 'Applying',
+      deadline: utcDaysFromToday(1),
+    });
+
+    const res = await request('/dashboard/summary', {
+      headers: { Authorization: `Bearer ${userA.token}` },
+    });
+    assert.equal(res.status, 200);
+
+    const { scholarships, scholarshipDeadlines, demo } = res.body.data;
+    assert.equal(scholarships.total, ownedScholarships.length);
+    assert.equal(scholarships.active, ownedScholarships.filter((item) => item.isActive).length);
+    assert.deepEqual(
+      scholarships.statusDistribution,
+      SCHOLARSHIP_STATUSES.map((status) => ({
+        status,
+        count: ownedScholarships.filter((item) => item.status === status).length,
+      }))
+    );
+    assert.equal(scholarships.applying, 2);
+    assert.equal(scholarships.submitted, 1);
+    assert.equal(scholarships.awarded, 1);
+    assert.equal(scholarships.completionRate, 20);
+    assert.equal(scholarships.eligibility.eligibilityAvailable, 2);
+    assert.equal(scholarships.eligibility.eligibilityItems, 3);
+
+    assert.equal(scholarshipDeadlines.overdue.length, 1);
+    assert.equal(scholarshipDeadlines.overdue[0].scholarshipId, ownedScholarships[0]._id.toString());
+    assert.deepEqual(scholarshipDeadlines.overdue[0].eligibility, [
+      'Minimum GPA 3.5',
+      'Citizenship requirement',
+    ]);
+    assert.equal(scholarshipDeadlines.next7Days.length, 1);
+    assert.equal(scholarshipDeadlines.next7Days[0].scholarshipId, ownedScholarships[1]._id.toString());
+    assert.deepEqual(scholarshipDeadlines.next7Days[0].eligibility, ['Graduate degree required']);
+    assert.equal(scholarshipDeadlines.next15Days.length, 1);
+    assert.equal(scholarshipDeadlines.next15Days[0].scholarshipId, ownedScholarships[2]._id.toString());
+    assert.equal(scholarshipDeadlines.next30Days.length, 1);
+    assert.equal(scholarshipDeadlines.next30Days[0].scholarshipId, ownedScholarships[3]._id.toString());
+    assert.equal(demo.demoScholarshipCount, 1);
+    assert.equal(demo.hasDemoData, true);
+
+    const allDeadlineIds = [
+      ...scholarshipDeadlines.overdue,
+      ...scholarshipDeadlines.next7Days,
+      ...scholarshipDeadlines.next15Days,
+      ...scholarshipDeadlines.next30Days,
+    ].map((item) => item.scholarshipId);
+    assert.equal(allDeadlineIds.includes(ownedScholarships[4]._id.toString()), false);
+    assert.equal(allDeadlineIds.includes(ownedScholarships[5]._id.toString()), false);
+    assert.equal(allDeadlineIds.includes(ownedScholarships[6]._id.toString()), false);
+    assert.equal(allDeadlineIds.includes(ownedScholarships[7]._id.toString()), false);
+    assert.equal(allDeadlineIds.includes(ownedScholarships[8]._id.toString()), false);
+    assert.equal(allDeadlineIds.some((id) => !ownedScholarships.some((item) => item._id.toString() === id)), false);
   });
 
   it('computes accurate pipeline, deadlines, readiness consistency, alerts, and user isolation', async () => {

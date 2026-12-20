@@ -13,7 +13,7 @@ export function errorHandler(err, _req, res, _next) {
   if (err.name === 'ZodError') {
     statusCode = 400;
     message = 'Validation failed';
-    errors = err.errors.map((issue) => ({
+    errors = err.issues.map((issue) => ({
       field: issue.path.join('.'),
       message: issue.message,
     }));

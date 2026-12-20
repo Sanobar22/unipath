@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import { DEGREE_LEVELS } from '../models/User.js';
 
 export const registerSchema = z.object({

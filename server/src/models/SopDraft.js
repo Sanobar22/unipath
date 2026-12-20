@@ -81,12 +81,11 @@ const sopDraftSchema = new mongoose.Schema(
   }
 );
 
-sopDraftSchema.pre('save', function computeWordCount(next) {
+sopDraftSchema.pre('save', function computeWordCount() {
   if (this.isModified('content')) {
     const trimmed = (this.content || '').trim();
     this.wordCount = trimmed ? trimmed.split(/\s+/).length : 0;
   }
-  next();
 });
 
 sopDraftSchema.index({ userId: 1, applicationId: 1, status: 1 });

@@ -3,12 +3,14 @@ import DocumentItem from '../models/DocumentItem.js';
 import SopDraft from '../models/SopDraft.js';
 import Recommender from '../models/Recommender.js';
 import RecommendationRequest from '../models/RecommendationRequest.js';
+import Scholarship, { SCHOLARSHIP_STATUSES } from '../models/Scholarship.js';
 import { computeApplicationReadiness } from '../utils/readiness.js';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const PRE_SUBMISSION_STATUSES = new Set(['Shortlisted', 'In Progress']);
 const COMPLETED_DOC_STATUSES = new Set(['Ready', 'Submitted']);
 const COMPLETED_LOR_STATUSES = new Set(['Submitted', 'Waived']);
+const PENDING_SCHOLARSHIP_STATUSES = new Set(['Saved', 'Planning', 'Applying']);
 
 function toUtcDayStart(date) {
   const d = new Date(date);
@@ -71,28 +73,130 @@ const OVERVIEW_KEY_BY_STATUS = {
 export async function getDashboardSummary(userId, now = new Date()) {
   const todayUtcStart = toUtcDayStart(now);
 
-  const [applications, documents, sopDrafts, totalRecommenders, demoRecommenderCount, recommendationRequests] =
-    await Promise.all([
-      Application.find({ userId })
-        .select(
-          'universityName programName country tier status statusHistory applicationDeadline applicationFee currency isArchived isDemo updatedAt createdAt'
+  const [
+    applications,
+    documents,
+    sopDrafts,
+    totalRecommenders,
+    demoRecommenderCount,
+    recommendationRequests,
+    scholarships,
+  ] = await Promise.all([
+    Application.find({ userId })
+      .select(
+        'universityName programName country tier status statusHistory applicationDeadline applicationFee currency isArchived isDemo updatedAt createdAt'
+      )
+      .lean(),
+    DocumentItem.find({ userId })
+      .select('applicationId title category status isRequired dueDate isDemo createdAt updatedAt')
+      .lean(),
+    SopDraft.find({ userId })
+      .select('applicationId title version status wordCount targetWordLimit isDemo createdAt updatedAt')
+      .lean(),
+    Recommender.countDocuments({ userId }),
+    Recommender.countDocuments({ userId, isDemo: true }),
+    RecommendationRequest.find({ userId })
+      .populate('recommenderId', 'name')
+      .select(
+        'applicationId recommenderId status dueDate requestedAt submittedAt reminderCount isDemo createdAt updatedAt'
+      )
+      .lean(),
+    Scholarship.find({ userId })
+      .select(
+        'name provider country scholarshipType degreeLevels deadline eligibility isActive status isDemo createdAt updatedAt'
+      )
+      .lean(),
+  ]);
+
+  const scholarshipStatusCounts = new Map(SCHOLARSHIP_STATUSES.map((status) => [status, 0]));
+  const scholarshipStats = {
+    total: scholarships.length,
+    active: 0,
+    statusDistribution: [],
+    applying: 0,
+    submitted: 0,
+    awarded: 0,
+    completionRate: 0,
+    eligibility: {
+      eligibilityAvailable: 0,
+      eligibilityItems: 0,
+    },
+  };
+
+  for (const scholarship of scholarships) {
+    scholarshipStatusCounts.set(
+      scholarship.status,
+      (scholarshipStatusCounts.get(scholarship.status) || 0) + 1
+    );
+
+    if (scholarship.isActive !== false) scholarshipStats.active += 1;
+    if (scholarship.status === 'Planning' || scholarship.status === 'Applying') {
+      scholarshipStats.applying += 1;
+    } else if (scholarship.status === 'Submitted') {
+      scholarshipStats.submitted += 1;
+    } else if (scholarship.status === 'Awarded') {
+      scholarshipStats.awarded += 1;
+    }
+
+    const eligibility = Array.isArray(scholarship.eligibility) ? scholarship.eligibility : [];
+    if (eligibility.length > 0) scholarshipStats.eligibility.eligibilityAvailable += 1;
+    scholarshipStats.eligibility.eligibilityItems += eligibility.length;
+  }
+
+  scholarshipStats.statusDistribution = SCHOLARSHIP_STATUSES.map((status) => ({
+    status,
+    count: scholarshipStatusCounts.get(status) || 0,
+  }));
+  scholarshipStats.completionRate =
+    scholarshipStats.total > 0
+      ? Math.round(
+          ((scholarshipStats.submitted + scholarshipStats.awarded) / scholarshipStats.total) *
+            100
         )
-        .lean(),
-      DocumentItem.find({ userId })
-        .select('applicationId title category status isRequired dueDate isDemo createdAt updatedAt')
-        .lean(),
-      SopDraft.find({ userId })
-        .select('applicationId title version status wordCount targetWordLimit isDemo createdAt updatedAt')
-        .lean(),
-      Recommender.countDocuments({ userId }),
-      Recommender.countDocuments({ userId, isDemo: true }),
-      RecommendationRequest.find({ userId })
-        .populate('recommenderId', 'name')
-        .select(
-          'applicationId recommenderId status dueDate requestedAt submittedAt reminderCount isDemo createdAt updatedAt'
-        )
-        .lean(),
-    ]);
+      : 0;
+
+  const scholarshipDeadlines = {
+    referenceDateUtc: new Date(todayUtcStart).toISOString(),
+    overdue: [],
+    next7Days: [],
+    next15Days: [],
+    next30Days: [],
+  };
+
+  for (const scholarship of scholarships) {
+    if (
+      scholarship.isActive === false ||
+      !scholarship.deadline ||
+      !PENDING_SCHOLARSHIP_STATUSES.has(scholarship.status)
+    ) {
+      continue;
+    }
+
+    const daysRemaining = getDaysRemainingUtc(scholarship.deadline, todayUtcStart);
+    const entry = {
+      scholarshipId: scholarship._id.toString(),
+      name: scholarship.name,
+      provider: scholarship.provider,
+      country: scholarship.country,
+      scholarshipType: scholarship.scholarshipType,
+      status: scholarship.status,
+      deadline: scholarship.deadline,
+      daysRemaining,
+      degreeLevels: scholarship.degreeLevels || [],
+      eligibility: scholarship.eligibility || [],
+    };
+
+    if (daysRemaining < 0) scholarshipDeadlines.overdue.push(entry);
+    else if (daysRemaining <= 7) scholarshipDeadlines.next7Days.push(entry);
+    else if (daysRemaining <= 15) scholarshipDeadlines.next15Days.push(entry);
+    else if (daysRemaining <= 30) scholarshipDeadlines.next30Days.push(entry);
+  }
+
+  for (const bucket of Object.values(scholarshipDeadlines)) {
+    if (Array.isArray(bucket)) {
+      bucket.sort((a, b) => new Date(a.deadline) - new Date(b.deadline));
+    }
+  }
 
   const activeApps = [];
   const archivedApps = [];
@@ -374,6 +478,17 @@ export async function getDashboardSummary(userId, now = new Date()) {
     });
   }
 
+  for (const scholarship of scholarships) {
+    events.push({
+      type: 'scholarship',
+      title: `Scholarship: ${scholarship.name}`,
+      subtitle: `${scholarship.provider} · ${scholarship.status}`,
+      status: scholarship.status,
+      timestamp: scholarship.updatedAt || scholarship.createdAt,
+      resourceId: scholarship._id.toString(),
+    });
+  }
+
   const recentActivity = events
     .filter((e) => e.timestamp)
     .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
@@ -488,7 +603,9 @@ export async function getDashboardSummary(userId, now = new Date()) {
     demoRecommenderCount > 0 ||
     documents.some((d) => d.isDemo) ||
     sopDrafts.some((s) => s.isDemo) ||
-    recommendationRequests.some((r) => r.isDemo);
+    recommendationRequests.some((r) => r.isDemo) ||
+    scholarships.some((s) => s.isDemo);
+  const demoScholarshipCount = scholarships.filter((scholarship) => scholarship.isDemo).length;
 
   return {
     isEmpty: overview.totalActive === 0 && archivedApps.length === 0,
@@ -500,6 +617,8 @@ export async function getDashboardSummary(userId, now = new Date()) {
     },
     applicationFeesByCurrency,
     deadlines,
+    scholarships: scholarshipStats,
+    scholarshipDeadlines,
     documents: documentStats,
     sops: sopStats,
     recommendations: recommendationStats,
@@ -513,6 +632,7 @@ export async function getDashboardSummary(userId, now = new Date()) {
     demo: {
       hasDemoData,
       demoApplicationCount,
+      demoScholarshipCount,
     },
   };
 }

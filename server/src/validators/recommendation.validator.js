@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import { LOR_STATUSES } from '../models/RecommendationRequest.js';
 
 const objectIdString = z
@@ -11,13 +11,13 @@ const objectIdString = z
 
 const optionalEmail = z
   .union([z.literal(''), z.null(), z.string().trim().toLowerCase().email('Invalid email address')])
-  .optional()
-  .transform((val) => (val === '' || val === null ? undefined : val));
+  .transform((val) => (val === '' || val === null ? undefined : val))
+  .optional();
 
 const optionalDate = z
   .union([z.literal(''), z.null(), z.coerce.date()])
-  .optional()
-  .transform((val) => (val === '' ? null : val));
+  .transform((val) => (val === '' ? null : val))
+  .optional();
 
 export const resourceIdParamSchema = z.object({
   id: objectIdString,

@@ -161,7 +161,7 @@ const applicationSchema = new mongoose.Schema(
   }
 );
 
-applicationSchema.pre('save', function syncStatusHistory(next) {
+applicationSchema.pre('save', function syncStatusHistory() {
   if (this.isNew) {
     if (!this.statusHistory || this.statusHistory.length === 0) {
       this.statusHistory = [{ status: this.status, changedAt: new Date(), note: 'Initial entry' }];
@@ -170,10 +170,9 @@ applicationSchema.pre('save', function syncStatusHistory(next) {
     this.statusHistory = this.statusHistory || [];
     this.statusHistory.push({ status: this.status, changedAt: new Date() });
   }
-  next();
 });
 
-applicationSchema.pre('findOneAndUpdate', async function syncStatusHistoryOnUpdate(next) {
+applicationSchema.pre('findOneAndUpdate', async function syncStatusHistoryOnUpdate() {
   const update = this.getUpdate() || {};
   const nextStatus = update.$set?.status ?? update.status;
   const hasExplicitHistoryPush = Boolean(update.$push?.statusHistory);
@@ -188,7 +187,6 @@ applicationSchema.pre('findOneAndUpdate', async function syncStatusHistoryOnUpda
       this.setUpdate(update);
     }
   }
-  next();
 });
 
 applicationSchema.index({ userId: 1, applicationDeadline: 1 });

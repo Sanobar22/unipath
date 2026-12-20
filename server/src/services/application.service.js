@@ -12,14 +12,20 @@ function escapeRegex(value) {
 }
 
 function isTransactionUnsupportedError(err) {
-  if (!err) return false;
-  const msg = err.message || '';
-  return (
-    err.code === 20 ||
-    err.codeName === 'IllegalOperation' ||
-    msg.includes('Transaction numbers are only allowed on a replica set member or mongos') ||
-    msg.includes('Sessions are not supported')
-  );
+  let current = err;
+  while (current) {
+    const msg = current.message || '';
+    if (
+      current.code === 20 ||
+      current.codeName === 'IllegalOperation' ||
+      msg.includes('Transaction numbers are only allowed on a replica set member or mongos') ||
+      msg.includes('Sessions are not supported')
+    ) {
+      return true;
+    }
+    current = current.originalError;
+  }
+  return false;
 }
 
 async function buildReadinessMap(userId, applicationIds) {
@@ -298,12 +304,10 @@ async function executeScopedDeletes(userId, applicationId, session = null) {
 
   // Only delete university-specific child records; global docs (applicationId: null)
   // and Recommender contacts are intentionally preserved.
-  const [docsRes, sopsRes, lorsRes, appRes] = await Promise.all([
-    DocumentItem.deleteMany(scope, opts),
-    SopDraft.deleteMany(scope, opts),
-    RecommendationRequest.deleteMany(scope, opts),
-    Application.deleteOne({ _id: applicationId, userId }, opts),
-  ]);
+  const docsRes = await DocumentItem.deleteMany(scope, opts);
+  const sopsRes = await SopDraft.deleteMany(scope, opts);
+  const lorsRes = await RecommendationRequest.deleteMany(scope, opts);
+  const appRes = await Application.deleteOne({ _id: applicationId, userId }, opts);
 
   return {
     deletedApplicationId: applicationId.toString(),

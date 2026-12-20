@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import { SOP_STATUSES } from '../models/SopDraft.js';
 
 const objectIdString = z
@@ -11,8 +11,8 @@ const objectIdString = z
 
 const nullableApplicationId = z
   .union([z.null(), z.literal(''), objectIdString])
-  .optional()
-  .transform((val) => (val === '' ? null : val));
+  .transform((val) => (val === '' ? null : val))
+  .optional();
 
 const optionalHttpUrl = z
   .union([
@@ -31,8 +31,8 @@ const optionalHttpUrl = z
         }
       }, 'URL must start with http:// or https://'),
   ])
-  .optional()
-  .transform((val) => (val === null ? '' : val));
+  .transform((val) => (val === null ? '' : val))
+  .optional();
 
 export const sopIdParamSchema = z.object({
   id: objectIdString,
