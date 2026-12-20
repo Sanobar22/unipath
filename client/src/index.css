@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply font-sans bg-ivory text-navy;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-serif tracking-tight text-navy;
+  }
+}
